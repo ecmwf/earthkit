@@ -1,11 +1,15 @@
+# A pure-Python upstream, built as Release.
 [[deps]]
+build-type-input = "python-build-type"
 compiler-inputs = []
 package = "earthkit-data"
 python-version-input = "python-version"
 ref = "develop"
 repo = "ecmwf/earthkit-data"
 
+# A pure-Python upstream, built as Release.
 [[deps]]
+build-type-input = "python-build-type"
 compiler-inputs = []
 package = "earthkit-geo"
 python-version-input = "python-version"
@@ -40,12 +44,11 @@ python-version-input = "python-version"
 ref = "develop"
 repo = "ecmwf/earthkit-plots"
 
-# A pure-Python upstream, built on the GitHub runner rather than in this container.
+# A pure-Python upstream, built as Release.
 [[deps]]
 build-type-input = "python-build-type"
 compiler-inputs = []
 package = "earthkit-utils"
-platform-input = "python-platform"
 python-version-input = "python-version"
 ref = "develop"
 repo = "ecmwf/earthkit-utils"
@@ -64,7 +67,6 @@ job-script = "./.ci/test.sh.j2"
 platform = "ubuntu-24.04"
 pytest-args = "--forked -vv"
 python-build-type = "Release"
-python-platform = "gh-ubuntu-26.04"
 runs-on = "ubuntu-latest"
 
 [[matrix.test.include]]
