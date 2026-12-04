@@ -4,7 +4,13 @@ Dependencies between earthkit components
 ========================================
 
 The earthkit components are separate Python packages designed to work together. This page shows how they
-depend on each other, based on the ``develop`` branches of the components (November 2026).
+depend on each other, based on the ``develop`` branches of the seven components as of early December 2026.
+
+.. note::
+
+    The data comes from these ``develop`` commits: earthkit-data ``a832c05``, earthkit-geo ``c40eb1a``,
+    earthkit-hydro ``0210f9f``, earthkit-meteo ``0d433a5``, earthkit-plots ``a470b48``,
+    earthkit-transforms ``6d7e4e3``, earthkit-utils ``63a98e2``.
 
 In the graphs, an arrow ``A → B`` means "A depends on B".
 
@@ -22,7 +28,8 @@ installed when you ask for it, e.g. ``pip install "earthkit-meteo[regimes]"`` ad
 for tests, CI or documentation). pip does not install it. Depending on the code, the feature is skipped when the
 component is missing, or an ``ImportError`` is raised.
 
-Dependencies needed only for tests, CI or documentation are not shown.
+Dependencies needed only for tests, CI or documentation are not shown. The ones that matter for tests and CI
+are on :ref:`component-test-dependencies`.
 
 
 Summary
@@ -86,12 +93,13 @@ Notable points
 --------------
 
 * **earthkit-utils** is the base of everything: it depends on no other component, and all the others depend on it.
-* **earthkit-meteo** imports earthkit-data directly in its fieldlist modules, but declares it only for tests.
-  Install earthkit-data yourself to use them.
-* **earthkit-geo** and **earthkit-utils** use earthkit-data only when it is installed.
+* **earthkit-meteo** imports earthkit-data at module level in its fieldlist modules, but declares it only for
+  tests. Install earthkit-data yourself to use them.
+* **earthkit-geo** and **earthkit-utils** use earthkit-data only when it is installed. earthkit-geo declares it
+  in no extra at all, not even a test one.
 * **earthkit-data** can use earthkit-meteo when it is installed, and otherwise falls back to its own code.
-* The ``regridding`` extra of earthkit-plots adds nothing in practice, because earthkit-geo already comes with
-  earthkit-data.
+* The ``regridding`` extra of earthkit-plots adds nothing in practice. Installing earthkit-plots already installs
+  earthkit-geo, because earthkit-data requires it. The extra only adds a ``~=1.0`` version limit on earthkit-geo.
 * There is no cycle among the hard dependencies.
 
 

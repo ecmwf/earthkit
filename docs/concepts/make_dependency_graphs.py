@@ -4,18 +4,23 @@ Run it from the root of this repository::
 
     python docs/concepts/make_dependency_graphs.py
 
-It rewrites the four graphs used by the "Dependencies between earthkit
-components" page, in ``docs/concepts/images/``.
+It rewrites the six graphs used by the two component dependency pages, in
+``docs/concepts/images/``: the four of the "Dependencies between earthkit
+components" page, and the two of the test dependency page.
 
 Only the standard library is used, and every node position is fixed, so no
 Graphviz is needed and repeated runs write byte-identical files: there are no
 timestamps, no random identifiers and nothing taken from the environment.
 
 The data to edit is ``EDGE_DATA`` (which component depends on which, how
-strongly, and where that comes from) and ``GRAPHS`` (which edge kinds each of
-the four pictures shows).  The drawing is derived from it: nodes are boxes on
-four layers, an edge is a cubic curve between the two boxes, and an edge label
-is put at the first free spot of its curve.  Before anything is written the
+strongly, and where that comes from), ``TEST_EDGE_DATA`` (which components the
+test suites use and which of them a test or ci extra declares) and ``GRAPHS``
+(which edge kinds each of the six pictures shows).  The circular dependencies
+are found by ``_cycles`` and compared with ``EXPECTED_CYCLES``, so an edit of
+the data that quietly adds or removes a cycle fails the run too.  The drawing
+is derived from it: nodes are boxes on four layers, an edge is a cubic curve
+between the two boxes, and an edge label is put at the first free spot of its
+curve.  Before anything is written the
 layout of every graph is checked (see ``_check``): an edge may not cross a box
 it is not attached to, labels may not overlap boxes, arrowheads, other labels
 or other edges, and nothing may leave the canvas.  A check that fails prints
@@ -107,7 +112,9 @@ TITLE_OF = {name: f"earthkit-{name}" for name in COMPONENTS}
 # the edge kinds and how they are drawn
 # --------------------------------------------------------------------------------
 
-KIND_ORDER = ("hard", "optional", "undeclared", "future")
+# strongest first: on the graphs that show test dependencies, a node pair is
+# drawn once with its strongest kind (see _merge_tests)
+KIND_ORDER = ("hard", "optional", "test", "undeclared", "future")
 
 KIND_STYLE: dict[str, dict[str, object]] = {
     "hard": {
@@ -123,6 +130,13 @@ KIND_STYLE: dict[str, dict[str, object]] = {
         "dash": "7 5",
         "legend": "optional dependency (extra in label)",
         "phrase": "optional",
+    },
+    "test": {
+        "stroke": "#7c3aed",
+        "width": 2.1,
+        "dash": "12 4 2 4",
+        "legend": "test dependency (extra in label)",
+        "phrase": "test",
     },
     "undeclared": {
         "stroke": "#d97706",
@@ -144,9 +158,33 @@ KIND_STYLE: dict[str, dict[str, object]] = {
 KIND_HEAD: dict[str, tuple[float, float]] = {
     "hard": (11.0, 4.6),
     "optional": (11.0, 4.6),
+    "test": (11.5, 4.9),
     "undeclared": (10.5, 4.8),
     "future": (13.0, 5.8),
 }
+
+# the two styles of deps-cycles.svg: an edge may lie on a cycle or not
+CYCLE_STYLE: dict[str, dict[str, object]] = {
+    "on": {
+        "stroke": "#b91c1c",
+        "width": 2.8,
+        "dash": "",
+        "legend": "edge of a cycle",
+    },
+    "off": {
+        "stroke": "#cbd5e1",
+        "width": 1.6,
+        "dash": "",
+        "legend": "not on a cycle",
+    },
+}
+
+CYCLE_HEAD: dict[str, tuple[float, float]] = {
+    # the head sizes that match the two cycle styles above
+    "on": (13.0, 5.8),
+    "off": (10.0, 4.2),
+}
+
 
 # --------------------------------------------------------------------------------
 # the dependency data
@@ -176,7 +214,7 @@ EDGE_DATA: list[tuple[str, str, str, str, str]] = [
         "data",
         "optional",
         "readers / all",
-        "earthkit-hydro pyproject.toml:41-42 and 63-64, extras 'readers' and 'all'",
+        "earthkit-hydro pyproject.toml:42 and 64, extras 'readers' and 'all' (earthkit-data[geotiff]~=1.0)",
     ),
     # used by the library code but missing from the runtime dependencies
     (
@@ -184,14 +222,16 @@ EDGE_DATA: list[tuple[str, str, str, str, str]] = [
         "data",
         "undeclared",
         "",
-        "earthkit-meteo src/earthkit/meteo/utils/fieldlist.py:14; only in the test extra",
+        "earthkit-meteo src/earthkit/meteo/utils/fieldlist.py:14, unguarded, and the same in every */fieldlist/ "
+        "subpackage; earthkit-data is only in the test extra (pyproject.toml:81)",
     ),
     (
         "geo",
         "data",
         "undeclared",
         "",
-        "earthkit-geo src/earthkit/geo/grids/_regrid/data/fieldlist/handler.py:25-31; only in test/ci extras",
+        "earthkit-geo src/earthkit/geo/grids/_regrid/data/fieldlist/handler.py:25-33; the import is guarded in "
+        "the code and in the tests, and no extra lists earthkit-data",
     ),
     (
         "utils",
@@ -218,7 +258,127 @@ EDGE_DATA: list[tuple[str, str, str, str, str]] = [
 ]
 
 # --------------------------------------------------------------------------------
-# the four graphs: file name, edge kinds, title, caption, number of edges
+# the test time uses of one component by another
+#
+# (source, target, extra, source of the information)
+#
+# ``extra`` is the name of the test or ci extra that declares the component
+# (a self-referencing extra follows through to what it pulls in), or "" when
+# the test suite only imports the component without any extra declaring it.
+#
+# The list records every test use, including those that repeat a runtime edge;
+# on the two graphs that show test dependencies only the declared ones change
+# the picture (see _merge_tests): the edge of a pair that is already a hard or
+# optional runtime dependency stays that kind and gains the extra in its label,
+# and an edge that is used but not declared becomes a test dependency when a
+# test or ci extra declares it.  The guarded import of earthkit-data by the
+# earthkit-geo tests is in no extra, so geo -> data stays undeclared.
+# --------------------------------------------------------------------------------
+
+TEST_EDGE_DATA: list[tuple[str, str, str, str]] = [
+    # declared in a test or ci extra of the source component
+    (
+        "plots",
+        "geo",
+        "test",
+        "earthkit-plots pyproject.toml:53, extra 'test' (earthkit-geo~=1.0); the same pair is optional at "
+        "runtime through the extra 'regridding'",
+    ),
+    (
+        "meteo",
+        "geo",
+        "test",
+        "earthkit-meteo pyproject.toml:82, extra 'test' (earthkit-geo>=1); the same pair is optional at "
+        "runtime through the extra 'regimes'; the test import is guarded (tests/regimes/test_patterns.py:117)",
+    ),
+    (
+        "transforms",
+        "data",
+        "ci",
+        "earthkit-transforms pyproject.toml:43, extra 'ci' self-references 'all', which lists "
+        "earthkit-data~=1.0 (pyproject.toml:38); unguarded test imports, e.g. tests/test_40_climatology.py:8",
+    ),
+    (
+        "meteo",
+        "data",
+        "test",
+        "earthkit-meteo pyproject.toml:81, extra 'test' (earthkit-data); unguarded test imports, e.g. "
+        "tests/thermo/fieldlist/test_thermo_grib.py:12; no importorskip of earthkit.data anywhere",
+    ),
+    (
+        "utils",
+        "data",
+        "test",
+        "earthkit-utils pyproject.toml:60, extra 'test' (earthkit-data~=1.0); unguarded tests/test_dispatch.py:15",
+    ),
+    # imported by the tests without an extra declaring it: no effect on the graphs
+    (
+        "geo",
+        "data",
+        "",
+        "earthkit-geo tests/conftest.py:40-44 and tests/regrid/*: guarded imports only (skipif); earthkit-data "
+        "is declared in no geo extra",
+    ),
+    (
+        "data",
+        "geo",
+        "",
+        "earthkit-data tests/xr_engine/test_xr_engine_grid.py:542, unguarded import in a test function; a "
+        "required runtime dependency anyway",
+    ),
+    (
+        "data",
+        "utils",
+        "",
+        "earthkit-data tests/normalise/test_normalise_units.py:14, unguarded module import; a required runtime "
+        "dependency anyway",
+    ),
+    (
+        "plots",
+        "data",
+        "",
+        "earthkit-plots tests/components/test_spaghetti.py:15, unguarded module import; a required runtime "
+        "dependency anyway",
+    ),
+]
+
+# --------------------------------------------------------------------------------
+# the circular dependencies
+#
+# _cycles finds every elementary cycle of an edge list.  The expected cycles of
+# the three levels below are stored here (each rotated so that it starts at its
+# alphabetically smallest component, smallest first); a run whose cycles differ
+# fails like a failed layout check and writes nothing.
+# --------------------------------------------------------------------------------
+
+RUNTIME_ALL = ("hard", "optional", "undeclared")
+RUNTIME_TEST = ("hard", "optional", "test", "undeclared")
+
+# (name of the level, edge kinds, whether _merge_tests merges the test uses in)
+CYCLE_LEVELS = (
+    ("required dependencies", ("hard",), False),
+    ("runtime dependencies, all kinds", RUNTIME_ALL, False),
+    ("runtime and test dependencies", RUNTIME_ALL, True),
+)
+
+_SEVEN_CYCLES = (
+    ("data", "geo"),
+    ("data", "meteo"),
+    ("data", "utils"),
+    ("data", "geo", "utils"),
+    ("data", "meteo", "geo"),
+    ("data", "meteo", "utils"),
+    ("data", "meteo", "geo", "utils"),
+)
+
+EXPECTED_CYCLES: dict[str, tuple[tuple[str, ...], ...]] = {
+    "required dependencies": (),
+    "runtime dependencies, all kinds": _SEVEN_CYCLES,
+    "runtime and test dependencies": _SEVEN_CYCLES,
+}
+
+# --------------------------------------------------------------------------------
+# the six graphs: file name, edge kinds, title, caption, number of edges
 # --------------------------------------------------------------------------------
 
 
@@ -231,6 +391,8 @@ class Graph:
     title: str
     caption: str
     expected: int
+    with_test: bool = False  # merge the TEST_EDGE_DATA uses in (see _merge_tests)
+    cycle_style: bool = False  # colour the edges by cycle membership, not by kind
 
 
 GRAPHS = [
@@ -250,7 +412,7 @@ GRAPHS = [
     ),
     Graph(
         "deps-all",
-        ("hard", "optional", "undeclared"),
+        RUNTIME_ALL,
         "All dependencies between earthkit components",
         "A dotted orange arrow is used by the code but missing from the runtime dependencies: it may "
         "only be pulled in by an optional, test or documentation extra.",
@@ -258,10 +420,29 @@ GRAPHS = [
     ),
     Graph(
         "deps-future",
-        KIND_ORDER,
+        ("hard", "optional", "undeclared", "future"),
         "Current and planned dependencies between earthkit components",
         "The thick green arrow is a dependency that is planned but not released yet.",
         17,
+    ),
+    Graph(
+        "deps-test",
+        RUNTIME_TEST,
+        "Runtime and test dependencies between earthkit components",
+        "A dash-dot purple arrow is only installed by a test or ci extra, and a '/ test' or '/ ci' in a label "
+        "names the extra of an optional dependency the tests also install. No planned dependency is shown.",
+        16,
+        with_test=True,
+    ),
+    Graph(
+        "deps-cycles",
+        RUNTIME_TEST,
+        "Circular dependencies between earthkit components (runtime and test)",
+        "Every cycle goes through earthkit-data, and none uses only required dependencies: each one closes "
+        "through a dependency that is used but not declared or pulled in by a test or ci extra.",
+        16,
+        with_test=True,
+        cycle_style=True,
     ),
 ]
 
@@ -270,6 +451,10 @@ GRAPHS = [
 # with anything wins (see _place_labels)
 LABEL_TS = (0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78)
 LABEL_D = (18.0, 32.0, 46.0)
+# the two graphs that show test dependencies carry more labels and longer ones:
+# they try the standard spots first and then the same fractions further from the
+# curve, so the labels they share with the runtime graphs keep their place
+LABEL_D_TEST = (18.0, 32.0, 46.0, 60.0, 76.0)
 
 
 @dataclass
@@ -471,14 +656,18 @@ def _anchors(edges: list[Edge]) -> dict[int, tuple[tuple[float, float], tuple[fl
     return out
 
 
-def _place(edge: Edge, placed: tuple[tuple[float, float], tuple[float, float], bool]) -> Placed:
-    """Build the curve and the arrowhead of one edge."""
+def _place(
+    edge: Edge,
+    placed: tuple[tuple[float, float], tuple[float, float], bool],
+    head: tuple[float, float],
+) -> Placed:
+    """Build the curve and the arrowhead of one edge, with the given head (length, width)."""
     (x0, y0), (x1, y1), is_down = placed
     sign = 1.0 if is_down else -1.0
     k = CURVE_K * abs(y1 - y0)
     cubic = ((x0, y0), (x0, y0 + sign * k), (x1, y1 - sign * k), (x1, y1))
 
-    head_len, head_w = KIND_HEAD[edge.kind]
+    head_len, head_w = head
     ts = [i / SAMPLES for i in range(SAMPLES + 1)]
     pts = [_bezier(cubic, t) for t in ts]
     total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
@@ -521,14 +710,14 @@ def _head_box(p: Placed) -> tuple[float, float, float, float]:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def _label_candidates(p: Placed):
+def _label_candidates(p: Placed, distances: tuple[float, ...]):
     """Positions to try for a label: along the curve, off the curve on both sides."""
     for t in LABEL_TS:
         x, y = _bezier(p.cubic, t)
         tx, ty = _tangent(p.cubic, t)
         norm = math.hypot(tx, ty) or 1.0
         nx, ny = -ty / norm, tx / norm
-        for d in LABEL_D:
+        for d in distances:
             yield (x + nx * d, y + ny * d)
             yield (x - nx * d, y - ny * d)
 
@@ -552,12 +741,12 @@ def _label_free(rect: tuple[float, float, float, float], p: Placed, placed: list
     return True
 
 
-def _place_labels(placed: list[Placed]) -> None:
+def _place_labels(placed: list[Placed], distances: tuple[float, ...]) -> None:
     """Give every labelled edge the first free position of its candidates."""
     for p in placed:
         if not p.edge.label:
             continue
-        for cx, cy in _label_candidates(p):
+        for cx, cy in _label_candidates(p, distances):
             rect = _label_rect(p.edge.label, cx, cy, LABEL_FS)
             if _label_free(rect, p, placed):
                 p.label_pos = (cx, cy)
@@ -570,11 +759,88 @@ def _place_labels(placed: list[Placed]) -> None:
             p.label_rect = _label_rect(p.edge.label, cx, cy, LABEL_FS)
 
 
-def _layout(edges: list[Edge]) -> list[Placed]:
+def _edge_style(graph: Graph, edge: Edge, pairs: frozenset[tuple[str, str]]) -> dict[str, object]:
+    """How one edge is drawn: by its kind, or by cycle membership on the cycle graph."""
+    if graph.cycle_style:
+        return CYCLE_STYLE["on" if (edge.src, edge.dst) in pairs else "off"]
+    return KIND_STYLE[edge.kind]
+
+
+def _edge_head(graph: Graph, edge: Edge, pairs: frozenset[tuple[str, str]]) -> tuple[float, float]:
+    """The arrowhead size of one edge, matching ``_edge_style``."""
+    if graph.cycle_style:
+        return CYCLE_HEAD["on" if (edge.src, edge.dst) in pairs else "off"]
+    return KIND_HEAD[edge.kind]
+
+
+def _layout(edges: list[Edge], graph: Graph, pairs: frozenset[tuple[str, str]]) -> list[Placed]:
     anchors = _anchors(edges)
-    placed = [_place(e, anchors[i]) for i, e in enumerate(edges)]
-    _place_labels(placed)
+    placed = [_place(e, anchors[i], _edge_head(graph, e, pairs)) for i, e in enumerate(edges)]
+    distances = LABEL_D_TEST if graph.with_test else LABEL_D
+    _place_labels(placed, distances)
     return placed
+
+
+# --------------------------------------------------------------------------------
+# circular dependencies
+# --------------------------------------------------------------------------------
+
+
+def _cycles(edges: list[Edge]) -> list[tuple[str, ...]]:
+    """Every elementary cycle of these edges, each rotated to start at its smallest name.
+
+    A plain depth-first search, run once from every component: it only walks on to
+    nodes that are alphabetically greater than the start, so every cycle is found
+    exactly once and always starts at its smallest component.  Seven nodes, so the
+    search is instantaneous.  The result is sorted smallest first.
+    """
+    targets: dict[str, list[str]] = defaultdict(list)
+    for e in edges:
+        if e.dst not in targets[e.src]:
+            targets[e.src].append(e.dst)
+
+    found: list[tuple[str, ...]] = []
+
+    def walk(start: str, path: list[str]) -> None:
+        for nxt in targets.get(path[-1], ()):
+            if nxt == start:
+                found.append(tuple(path))
+            elif nxt > start and nxt not in path:
+                path.append(nxt)
+                walk(start, path)
+                path.pop()
+
+    for start in sorted(targets):
+        walk(start, [start])
+
+    found.sort(key=lambda cycle: (len(cycle), cycle))
+    return found
+
+
+def _cycle_pairs(edges: list[Edge]) -> frozenset[tuple[str, str]]:
+    """The node pairs (source, target) that lie on at least one cycle of these edges."""
+    return frozenset(pair for cycle in _cycles(edges) for pair in zip(cycle, cycle[1:] + cycle[:1], strict=True))
+
+
+def _text_cycle(cycle: tuple[str, ...]) -> str:
+    return " -> ".join(TITLE_OF[name] for name in cycle) + f" -> {TITLE_OF[cycle[0]]}"
+
+
+def _check_cycles(levels: list[tuple[str, list[tuple[str, ...]]]]) -> list[str]:
+    """Problems when the cycles found at a level are not the ones stored in EXPECTED_CYCLES."""
+    problems: list[str] = []
+    for name, found in levels:
+        expected = list(EXPECTED_CYCLES[name])
+        if found == expected:
+            continue
+        problems.append(f"cycles ({name}): found {len(found)} cycles, expected {len(expected)}")
+        for cycle in found:
+            if cycle not in expected:
+                problems.append(f"cycles ({name}): unexpected cycle {_text_cycle(cycle)}")
+        for cycle in expected:
+            if cycle not in found:
+                problems.append(f"cycles ({name}): missing cycle {_text_cycle(cycle)}")
+    return problems
 
 
 # --------------------------------------------------------------------------------
@@ -662,15 +928,14 @@ def _polygon(pts: tuple[tuple[float, float], ...]) -> str:
     return " ".join(f"{_f(x)},{_f(y)}" for x, y in pts)
 
 
-def _style_attrs(kind: str) -> str:
-    """The inline drawing attributes of an edge of this kind.
+def _style_attrs(style: dict[str, object]) -> str:
+    """The inline drawing attributes of one edge style (a KIND_STYLE or CYCLE_STYLE entry).
 
     They are written on every element instead of in a ``<style>`` block: the
     converters used for the print and PDF formats of the documentation (and the
     internal renderer of ImageMagick) ignore css, and the colours are chosen for
     the white background that every graph draws.
     """
-    style = KIND_STYLE[kind]
     attrs = [
         'fill="none"',
         f'stroke="{style["stroke"]}"',
@@ -689,10 +954,13 @@ LEGEND_PAD = 32.0
 LEGEND_ROW_H = 26.0
 
 
-def _legend_rows(kinds: list[str]) -> list[str]:
-    """Lay the legend out in one or more rows and return the svg lines."""
-    items = [(kind, str(KIND_STYLE[kind]["legend"])) for kind in kinds]
-    widths = [LEGEND_SAMPLE + LEGEND_GAP + _text_width(text, LEGEND_FS) for _kind, text in items]
+def _legend_rows(items: list[tuple[dict[str, object], str]]) -> list[str]:
+    """Lay the legend out in one or more rows and return the svg lines.
+
+    ``items`` are (style, text) pairs: one per kind of the graph, or the two
+    cycle colours of the graph that highlights the cycles.
+    """
+    widths = [LEGEND_SAMPLE + LEGEND_GAP + _text_width(text, LEGEND_FS) for _style, text in items]
 
     rows: list[list[int]] = []
     row: list[int] = []
@@ -712,16 +980,16 @@ def _legend_rows(kinds: list[str]) -> list[str]:
     for row in rows:
         x = MARGIN
         for i in row:
-            kind, text = items[i]
+            style, text = items[i]
             out.append(
-                f'    <path d="M {_f(x)} {_f(y)} L {_f(x + LEGEND_SAMPLE)} {_f(y)}" {_style_attrs(kind)}/>',
+                f'    <path d="M {_f(x)} {_f(y)} L {_f(x + LEGEND_SAMPLE)} {_f(y)}" {_style_attrs(style)}/>',
             )
             head = (
                 (x + LEGEND_SAMPLE, y),
                 (x + LEGEND_SAMPLE - 8.0, y - 4.0),
                 (x + LEGEND_SAMPLE - 8.0, y + 4.0),
             )
-            out.append(f'    <polygon points="{_polygon(head)}" fill="{KIND_STYLE[kind]["stroke"]}"/>')
+            out.append(f'    <polygon points="{_polygon(head)}" fill="{style["stroke"]}"/>')
             out.append(
                 f'    <text x="{_f(x + LEGEND_SAMPLE + LEGEND_GAP)}" y="{_f(y + LEGEND_FS * 0.36)}" '
                 f'font-size="{_n(LEGEND_FS)}" fill="{FAINT}">{_esc(text)}</text>',
@@ -735,10 +1003,15 @@ def _legend_rows(kinds: list[str]) -> list[str]:
     return out
 
 
-def _render(graph: Graph, edges: list[Edge], placed: list[Placed]) -> str:
+def _render(graph: Graph, edges: list[Edge], placed: list[Placed], pairs: frozenset[tuple[str, str]]) -> str:
     kinds = [kind for kind in KIND_ORDER if kind in graph.kinds]
-    counts = {kind: sum(1 for e in edges if e.kind == kind) for kind in kinds}
-    listing = ", ".join(f"{counts[kind]} {KIND_STYLE[kind]['phrase']}" for kind in kinds)
+    styles = [_edge_style(graph, e, pairs) for e in edges]
+    if graph.cycle_style:
+        on = sum(1 for e in edges if (e.src, e.dst) in pairs)
+        listing = f"{on} on a cycle, {len(edges) - on} not on a cycle"
+    else:
+        counts = {kind: sum(1 for e in edges if e.kind == kind) for kind in kinds}
+        listing = ", ".join(f"{counts[kind]} {KIND_STYLE[kind]['phrase']}" for kind in kinds)
     desc = (
         f"Directed graph of the dependencies between the seven earthkit components. "
         f"Nodes: {', '.join(TITLE_OF[name] for name in COMPONENTS)}. "
@@ -766,19 +1039,19 @@ def _render(graph: Graph, edges: list[Edge], placed: list[Placed]) -> str:
         )
 
     out.append('    <g data-role="edges">')
-    for p in placed:
-        out.append(f'    <path d="{_curve_path(p.curve)}" {_style_attrs(p.edge.kind)}/>')
-    for p in placed:
-        out.append(f'    <polygon points="{_polygon(p.head)}" fill="{KIND_STYLE[p.edge.kind]["stroke"]}"/>')
+    for p, style in zip(placed, styles, strict=True):
+        out.append(f'    <path d="{_curve_path(p.curve)}" {_style_attrs(style)}/>')
+    for p, style in zip(placed, styles, strict=True):
+        out.append(f'    <polygon points="{_polygon(p.head)}" fill="{style["stroke"]}"/>')
     out.append("    </g>")
 
     out.append('    <g data-role="edge-labels">')
-    for p in placed:
+    for p, style in zip(placed, styles, strict=True):
         if not p.label_pos:
             continue
         cx, cy = p.label_pos
         left, top, right, bottom = p.label_rect
-        colour = str(KIND_STYLE[p.edge.kind]["stroke"])
+        colour = str(style["stroke"])
         out.append(
             f'    <rect x="{_f(left)}" y="{_f(top)}" width="{_f(right - left)}" height="{_f(bottom - top)}" '
             f'rx="4" fill="{PLATE_FILL}" stroke="{colour}" stroke-opacity="0.35"/>',
@@ -805,7 +1078,11 @@ def _render(graph: Graph, edges: list[Edge], placed: list[Placed]) -> str:
     out.append("    </g>")
 
     out.append('    <g data-role="legend">')
-    out.extend(_legend_rows(kinds))
+    if graph.cycle_style:
+        legend = [(CYCLE_STYLE[key], str(CYCLE_STYLE[key]["legend"])) for key in ("on", "off")]
+    else:
+        legend = [(KIND_STYLE[kind], str(KIND_STYLE[kind]["legend"])) for kind in kinds]
+    out.extend(_legend_rows(legend))
     out.append("    </g>")
 
     out.append("  </g>")
@@ -833,8 +1110,40 @@ def _wrap(text: str, width: int) -> list[str]:
 # --------------------------------------------------------------------------------
 
 
-def _selected(kinds: tuple[str, ...]) -> list[Edge]:
-    return [Edge(src, dst, kind, label, note) for (src, dst, kind, label, note) in EDGE_DATA if kind in kinds]
+def _merge_tests(edges: list[Edge]) -> None:
+    """Merge the TEST_EDGE_DATA uses into the runtime edges: one arrow per node pair.
+
+    The strongest kind wins (hard > optional > test > undeclared): a pair that is
+    already a hard runtime dependency stays as it is; an optional dependency whose
+    pair a test or ci extra also lists gains the extra in its label ("regridding /
+    test"); and a pair that the runtime data only knows as used but not declared
+    becomes a test dependency when a test or ci extra declares it (meteo -> data,
+    utils -> data).  A test use with no extra (the guarded imports of the geo
+    tests) changes nothing, so geo -> data stays undeclared.
+    """
+    by_pair = {(e.src, e.dst): e for e in edges}
+    for src, dst, extra, note in TEST_EDGE_DATA:
+        if not extra:
+            continue
+        edge = by_pair.get((src, dst))
+        if edge is None:
+            edge = Edge(src, dst, "test", extra, note)
+            edges.append(edge)
+            by_pair[(src, dst)] = edge
+        elif edge.kind == "undeclared":
+            edge.kind = "test"
+            edge.label = extra
+            edge.note = f"{note}; used but not declared in the library: {edge.note}"
+        elif edge.kind == "optional":
+            edge.label = f"{edge.label} / {extra}"
+
+
+def _graph_edges(kinds: tuple[str, ...], with_test: bool) -> list[Edge]:
+    """The edges of one graph: a selection of EDGE_DATA, test uses merged in on request."""
+    edges = [Edge(src, dst, kind, label, note) for (src, dst, kind, label, note) in EDGE_DATA if kind in kinds]
+    if with_test:
+        _merge_tests(edges)
+    return edges
 
 
 def main() -> int:
@@ -842,11 +1151,15 @@ def main() -> int:
     pages: list[tuple[Path, list[Edge], str]] = []
     problems: list[str] = []
 
+    levels = [(name, _cycles(_graph_edges(kinds, use_test))) for name, kinds, use_test in CYCLE_LEVELS]
+    problems += _check_cycles(levels)
+
     for graph in GRAPHS:
-        edges = _selected(graph.kinds)
-        placed = _layout(edges)
+        edges = _graph_edges(graph.kinds, graph.with_test)
+        pairs = _cycle_pairs(edges) if graph.cycle_style else frozenset()
+        placed = _layout(edges, graph, pairs)
         problems += _check(graph.stem, edges, placed)
-        pages.append((out_dir / f"{graph.stem}.svg", edges, _render(graph, edges, placed)))
+        pages.append((out_dir / f"{graph.stem}.svg", edges, _render(graph, edges, placed, pairs)))
 
     if problems:
         print("layout problems:")
@@ -866,10 +1179,24 @@ def main() -> int:
         assert len(edges) == graph.expected, (graph.stem, len(edges), graph.expected)
         print(f"  {graph.stem}.svg: {len(edges)} edges ({detail})")
 
+    print("\ncycles:")
+    for name, found in levels:
+        if not found:
+            print(f"  {name}: none")
+            continue
+        print(f"  {name}: {len(found)}")
+        for cycle in found:
+            print(f"    {_text_cycle(cycle)}")
+
     print("\nedge sources:")
     for src, dst, kind, label, note in EDGE_DATA:
         flag = f" [{label}]" if label else ""
         print(f"  {TITLE_OF[src]:<18} -> {TITLE_OF[dst]:<18} {kind:<10}{flag:<18} {note}")
+
+    print("\ntest edge sources:")
+    for src, dst, extra, note in TEST_EDGE_DATA:
+        flag = f" [{extra} extra]" if extra else " [no extra]"
+        print(f"  {TITLE_OF[src]:<18} -> {TITLE_OF[dst]:<18} {flag:<15} {note}")
     return 0
 
 
