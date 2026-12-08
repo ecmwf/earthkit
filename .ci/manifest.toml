@@ -66,9 +66,6 @@ python-build-type = "Release"
 runs-on = "ubuntu-latest"
 
 [[matrix.test.include]]
-python-version = "3.11"
-
-[[matrix.test.include]]
 python-version = "3.12"
 
 [[matrix.test.include]]
