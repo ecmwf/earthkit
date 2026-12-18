@@ -1,0 +1,81 @@
+# A pure-Python upstream, built as Release.
+[[deps]]
+build-type-input = "python-build-type"
+compiler-inputs = []
+package = "earthkit-data"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-data"
+
+# A pure-Python upstream, built as Release.
+[[deps]]
+build-type-input = "python-build-type"
+compiler-inputs = []
+package = "earthkit-geo"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-geo"
+
+[[deps]]
+compiler-inputs = []
+package = "earthkit-meteo"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-meteo"
+
+[[deps]]
+compiler-inputs = []
+package = "earthkit-hydro"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-hydro"
+
+[[deps]]
+compiler-inputs = []
+package = "earthkit-transforms"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-transforms"
+
+[[deps]]
+compiler-inputs = []
+package = "earthkit-plots"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-plots"
+
+# A pure-Python upstream, built as Release.
+[[deps]]
+build-type-input = "python-build-type"
+compiler-inputs = []
+package = "earthkit-utils"
+python-version-input = "python-version"
+ref = "develop"
+repo = "ecmwf/earthkit-utils"
+
+[matrix.test]
+triggers = ["upstream-change", "rebuild-request"]
+
+[matrix.test.defaults]
+container = "eccr.ecmwf.int/public-ci-images/ubuntu24.04-base:latest"
+extras = "test"
+job-script = "./.ci/test.sh.j2"
+platform = "ubuntu-24.04"
+pytest-args = "--forked -vv"
+python-build-type = "Release"
+runs-on = "ubuntu-latest"
+
+[[matrix.test.include]]
+python-version = "3.12"
+
+[[matrix.test.include]]
+python-version = "3.13"
+
+[package]
+allow-stale-deps = true
+ci-pre-commit = false
+compiler-inputs = []
+full-history = true
+name = "earthkit"
+repo = "ecmwf/earthkit"
+visibility = "public"
